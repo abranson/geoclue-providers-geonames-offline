@@ -1,0 +1,8 @@
+[Geoclue Provider]
+Name=Offline GeoNames Provider
+Service=org.freedesktop.Geoclue.Providers.GeonamesOffline
+Path=/org/freedesktop/Geoclue/Providers/GeonamesOffline
+Interfaces=org.freedesktop.Geoclue.ReverseGeocode;org.freedesktop.Geoclue.Address
+Provides=ProvidesUpdates
+Accuracy=Locality
+Requires=RequiresGPS

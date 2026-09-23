@@ -1,0 +1,15 @@
+*.o
+__pycache__/
+Makefile
+geoclue-geonames-offline
+moc_*.cpp
+moc_*.o
+qrc_*.cpp
+.qmake.stash
+.mb2/
+RPMS/
+build/
+/data/sources/
+/build-service/
+/build-tests/
+documentation.list

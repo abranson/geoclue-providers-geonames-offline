@@ -1,0 +1,48 @@
+# Offline GeoNames provider for GeoClue 0.12
+
+`geoclue-geonames-offline` is a Sailfish OS session-D-Bus provider for the
+legacy GeoClue 0.12 API. It resolves coordinates against a read-only local
+GeoNames database and never makes network requests.
+
+The provider exports `org.freedesktop.Geoclue.ReverseGeocode` and
+`org.freedesktop.Geoclue.Address`. Reverse geocoding is independent of GPS.
+The Address interface lazily obtains positions from the Sailfish Hybris
+provider, then emits the corresponding offline address.
+
+The packaged database contains canonical names from `cities500`, country
+information, first- and second-level administrative names, and simplified
+country boundaries. It intentionally does not provide streets, postal codes,
+forward geocoding, alternate names, or an on-device data updater.
+
+## Updating the database
+
+The generated `data/geonames.sqlite` snapshot is tracked, but its raw GeoNames
+inputs are deliberately excluded from the repository. Download these files
+without renaming them and place them in `data/sources/`:
+
+- `https://download.geonames.org/export/dump/cities500.zip`
+- `https://download.geonames.org/export/dump/countryInfo.txt`
+- `https://download.geonames.org/export/dump/admin1CodesASCII.txt`
+- `https://download.geonames.org/export/dump/admin2Codes.txt`
+- `https://download.geonames.org/export/dump/shapes_all_low.zip`
+
+Then refresh the tracked database using the date on which the inputs were
+downloaded:
+
+```sh
+python3 tools/update_data.py --snapshot-date YYYY-MM-DD
+```
+
+The update tool validates the input set and generated database, atomically
+replaces `data/geonames.sqlite`, and rewrites `data/SOURCES.md` and
+`data/geonames.sqlite.sha256` with the new provenance. The raw files remain
+ignored locally under `data/sources/`.
+
+Run `python3 -m unittest discover -s tests -p 'test_*.py'` for generator and
+update-tool tests. The RPM build verifies the tracked database and checksum
+before compiling the Qt 5.6 service.
+
+## Licensing
+
+Provider code is LGPL-2.1-or-later. Bundled GeoNames data is licensed under
+CC BY 4.0; see `COPYING-DATA` and `data/SOURCES.md`.

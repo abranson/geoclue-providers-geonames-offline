@@ -1,0 +1,17 @@
+GeoNames data attribution
+=========================
+
+This package contains data derived from GeoNames (https://www.geonames.org/).
+GeoNames data is made available under the Creative Commons Attribution 4.0
+International license (CC BY 4.0).
+
+Copyright GeoNames contributors.
+
+License: https://creativecommons.org/licenses/by/4.0/
+Legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+
+The provider distributes a dated SQLite database derived from the listed
+GeoNames exports. The database selects canonical place and administrative
+names, filters country boundaries, and adds indexes for efficient offline
+lookup.
+No endorsement by GeoNames is implied.
