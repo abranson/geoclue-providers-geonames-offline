@@ -1,0 +1,150 @@
+name: Build Sailfish RPMs
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sailfish-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sailfish:
+    name: Sailfish AArch64 RPMs
+    # The SDK container is x86-64 even when building AArch64 RPMs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SDK_IMAGE: coderus/sailfishos-platform-sdk@sha256:e7c4379393b17ee63d7f7443ce9930c315a61fdb2e732016346ccbe8c934435e
+      SDK_TARGET: SailfishOS-5.2.0.15-aarch64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build RPMs with the pinned SDK
+        run: |
+          mkdir -p ci-artifacts/rpms
+          chmod 0777 ci-artifacts ci-artifacts/rpms
+          docker pull "$SDK_IMAGE" 2>&1 | tee ci-artifacts/sailfish-build.log
+          docker run --rm --init --privileged --user root \
+            -e SDK_TARGET \
+            -v "$PWD:/source:ro" \
+            -v "$PWD/ci-artifacts:/output" \
+            "$SDK_IMAGE" bash -euc '
+              # Host AppArmor can deny PAM access to mode-0000 shadow.
+              chmod 0400 /etc/shadow
+              exec runuser -u mersdk -- bash /source/.github/scripts/build-sfos.sh
+            ' 2>&1 | tee -a ci-artifacts/sailfish-build.log
+
+      - name: Upload RPMs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: geonames-aarch64-${{ github.sha }}
+          path: ci-artifacts/rpms/*.rpm
+          compression-level: 0
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailfish-logs-${{ github.run_attempt }}
+          path: ci-artifacts/sailfish-build.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  publish:
+    name: Publish RPMs to abranson/repo
+    needs: sailfish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check publishing credentials
+        env:
+          PUBLISH_REPO_TOKEN: ${{ secrets.PUBLISH_REPO_TOKEN }}
+        run: |
+          if [ -z "$PUBLISH_REPO_TOKEN" ]; then
+            echo "::error::Set PUBLISH_REPO_TOKEN to a token with contents write access to abranson/repo."
+            exit 1
+          fi
+
+      - name: Download RPMs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: geonames-aarch64-${{ github.sha }}
+          path: rpms
+
+      - name: Check out the RPM repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: abranson/repo
+          ref: master
+          token: ${{ secrets.PUBLISH_REPO_TOKEN }}
+          path: publish-repo
+
+      - name: Install repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y createrepo-c rpm
+
+      - name: Update the AArch64 repository
+        working-directory: publish-repo
+        run: |
+          shopt -s nullglob
+          provider=geoclue-provider-geonames-offline
+          rpm_suffix='[^-]+-[^-]+\.aarch64\.rpm'
+          declare -A packages=()
+          for rpm in ../rpms/*.rpm; do
+            metadata=$(rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE} %{ARCH}\n' -- "$rpm")
+            read -r package version release arch <<< "$metadata"
+            if [[ $package != "$provider" && $package != "$provider-data" ]] ||
+               [[ $arch != aarch64 || ${rpm##*/} != "$package-$version-$release.$arch.rpm" ]]; then
+              echo "::error::Unexpected RPM artifact ${rpm##*/}."
+              exit 1
+            fi
+            if [[ -v 'packages[$package]' ]]; then
+              echo "::error::Multiple RPMs for $package."
+              exit 1
+            fi
+            packages[$package]=$rpm
+          done
+          for package in "$provider" "$provider-data"; do
+            if [[ ! -v 'packages[$package]' ]]; then
+              echo "::error::Missing RPM for $package."
+              exit 1
+            fi
+          done
+
+          mkdir -p aarch64
+          for package in "$provider" "$provider-data"; do
+            for old_rpm in aarch64/"$package"-*.aarch64.rpm; do
+              if [[ ${old_rpm##*/} =~ ^$package-$rpm_suffix$ ]]; then
+                rm -- "$old_rpm"
+              fi
+            done
+            rpm=${packages[$package]}
+            install -m 0644 "$rpm" "aarch64/${rpm##*/}"
+          done
+          git add -- aarch64
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          createrepo_c --update aarch64
+          git add -- aarch64/repodata
+          git config user.name "GitHub Actions"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -m "Publish GeoNames offline RPMs (${GITHUB_SHA:0:12})"
+          git push origin HEAD:master

@@ -46,3 +46,15 @@ before compiling the Qt 5.6 service.
 
 Provider code is LGPL-2.1-or-later. Bundled GeoNames data is licensed under
 CC BY 4.0; see `COPYING-DATA` and `data/SOURCES.md`.
+
+## GitHub RPM builds
+
+GitHub Actions builds and tests the AArch64 provider and data packages using a
+pinned Sailfish OS 5.2 SDK. Branch and tag builds upload the two RPMs and build
+logs as workflow artifacts. Successful builds on `master` also publish both
+packages to `abranson/repo` under `aarch64/`, updating its RPM repository metadata.
+
+Publishing requires the repository secret `PUBLISH_REPO_TOKEN`, with write access
+to the package repository. Publication replaces only this provider's packages;
+other applications in the shared repository are preserved. The existing OBS
+configuration is independent of this workflow.
