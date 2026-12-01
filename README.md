@@ -58,3 +58,9 @@ Publishing requires the repository secret `PUBLISH_REPO_TOKEN`, with write acces
 to the package repository. Publication replaces only this provider's packages;
 other applications in the shared repository are preserved. The existing OBS
 configuration is independent of this workflow.
+
+Tags in `VERSION-RELEASE` form (for example, `0.1.0-1`) also publish a GitHub
+Release with both RPMs for Harpoon and manual installation. The tagged commit
+must be on `master`, and the tag must match both RPM versions and releases.
+Rerunning a tag build replaces its release assets without changing release notes.
+This uses the workflow's `GITHUB_TOKEN`; no additional secret is needed.

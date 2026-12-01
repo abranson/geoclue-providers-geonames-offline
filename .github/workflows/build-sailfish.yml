@@ -65,6 +65,76 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  release:
+    name: Publish tagged RPMs to GitHub Releases
+    needs: sailfish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tag is on master
+        run: git merge-base --is-ancestor HEAD origin/master
+
+      - name: Download RPMs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: geonames-aarch64-${{ github.sha }}
+          path: rpms
+
+      - name: Install RPM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y rpm
+
+      - name: Validate and publish release assets
+        run: |
+          shopt -s nullglob
+          provider=geoclue-provider-geonames-offline
+          declare -A packages=()
+          rpms=(rpms/*.rpm)
+          for rpm in "${rpms[@]}"; do
+            metadata=$(rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE} %{ARCH}\n' -- "$rpm")
+            read -r package version release arch <<< "$metadata"
+            if [[ $package != "$provider" && $package != "$provider-data" ]] ||
+               [[ $arch != aarch64 || ${rpm##*/} != "$package-$version-$release.$arch.rpm" ]] ||
+               [[ $RELEASE_TAG != "$version-$release" ]]; then
+              echo "::error::Unexpected RPM or release tag: ${rpm##*/} ($RELEASE_TAG)."
+              exit 1
+            fi
+            if [[ -v 'packages[$package]' ]]; then
+              echo "::error::Multiple RPMs for $package."
+              exit 1
+            fi
+            packages[$package]=$rpm
+          done
+          for package in "$provider" "$provider-data"; do
+            if [[ ! -v 'packages[$package]' ]]; then
+              echo "::error::Missing RPM for $package."
+              exit 1
+            fi
+          done
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release upload "$RELEASE_TAG" "${rpms[@]}" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${rpms[@]}" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "GeoNames offline provider $RELEASE_TAG" \
+              --notes "Sailfish OS 5.2 AArch64 packages. Install both the provider and data RPMs."
+          fi
+
   publish:
     name: Publish RPMs to abranson/repo
     needs: sailfish
